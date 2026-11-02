@@ -78,21 +78,28 @@ def is_youtube_url(value):
     }
     return host in youtube_hosts
 
+# On a link to a single video, a list id usually just records where the video
+# was opened from (a Mix/radio, Watch Later, a channel's uploads, ...), so only
+# list types that are real collections opt into downloading the whole list:
+# user playlists, albums, and curated YouTube Music playlists.
+COLLECTION_LIST_PREFIXES = ("PL", "OLAK5uy_", "RDCLAK5uy_")
+
 def is_youtube_playlist_url(value):
     if not is_youtube_url(value):
         return False
 
     parsed = urlparse(value)
-    query = parse_qs(parsed.query)
-
-    if parsed.netloc.lower() in {"youtu.be", "www.youtu.be"}:
-        return "list" in query
+    list_ids = parse_qs(parsed.query).get("list", [])
+    if not list_ids:
+        return False
 
     if parsed.path == "/playlist":
-        return "list" in query
+        return True
 
-    # Album/playlist links often arrive as /watch or /music URLs with a list id.
-    return "list" in query and parsed.path in {"/watch", "/watch/"}
+    # Album/playlist links often arrive as /watch or youtu.be URLs with a list id.
+    is_video_link = (parsed.netloc.lower() in {"youtu.be", "www.youtu.be"}
+                     or parsed.path in {"/watch", "/watch/"})
+    return is_video_link and list_ids[0].startswith(COLLECTION_LIST_PREFIXES)
 
 # Display options and use fzf to select
 def select_video(videos):
