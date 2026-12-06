@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 
@@ -102,21 +103,51 @@ def format_temp_line(temps: dict[str, float], pause_temp: float) -> str:
     return "  ".join(parts)
 
 
+def split_argv(argv: list[str], takes_value: Mapping[str, bool]
+               ) -> tuple[list[str], list[str]]:
+    """Split argv into (thrsync's own args, rsync's args).
+
+    takes_value maps each thrsync option string to whether it consumes a
+    value. argparse.REMAINDER can't do this split: it rejects a leading rsync
+    option such as "-avh" as unrecognized. thrsync's options come first, and
+    rsync's command line starts at the first argument that isn't one (or
+    after "--"), keeping its original order, which matters for e.g.
+    --include/--exclude.
+    """
+    match argv:
+        case ["--", *rest]:
+            return [], rest
+        case [arg, *_] if (name := arg.partition("=")[0]) in takes_value:
+            consumed = 2 if takes_value[name] and "=" not in arg else 1
+        case _:
+            return [], argv
+    own, rest = split_argv(argv[consumed:], takes_value)
+    return argv[:consumed] + own, rest
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Temperature-aware rsync: pauses when any NVMe runs hot.",
+        usage="%(prog)s [options] [--] [rsync args ...]",
+        description="Temperature-aware rsync: pauses when any NVMe runs hot. "
+                    "thrsync's own options must come first; everything from the "
+                    "first other argument (or after a '--') is passed to rsync.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        # split_argv matches option names exactly, so argparse must too.
+        allow_abbrev=False,
     )
-    parser.add_argument("--pause-temp", type=float, default=40.0,
-                        help="Pause rsync when any drive hits this temperature (°C)")
-    parser.add_argument("--resume-temp", type=float, default=37.0,
-                        help="Resume once ALL drives are at or below this temperature (°C)")
-    parser.add_argument("--interval", type=float, default=1.0,
-                        help="Temperature poll interval in seconds")
-    parser.add_argument("rsync_args", nargs=argparse.REMAINDER,
-                        help="Arguments passed directly to rsync")
+    own_options = (
+        parser.add_argument("--pause-temp", type=float, default=40.0,
+                            help="Pause rsync when any drive hits this temperature (°C)"),
+        parser.add_argument("--resume-temp", type=float, default=37.0,
+                            help="Resume once ALL drives are at or below this temperature (°C)"),
+        parser.add_argument("--interval", type=float, default=1.0,
+                            help="Temperature poll interval in seconds"),
+    )
+    takes_value = {"-h": False, "--help": False} | {
+        opt: action.nargs != 0 for action in own_options for opt in action.option_strings}
 
-    args = parser.parse_args()
+    own_args, rsync_args = split_argv(sys.argv[1:], takes_value)
+    args = parser.parse_args(own_args)
 
     devices = discover_nvme_temps()
     if not devices:
@@ -125,7 +156,7 @@ def main() -> None:
         sys.exit(1)
     print(f"[thrsync] Monitoring: {', '.join(sorted(devices))}")
 
-    if not args.rsync_args:
+    if not rsync_args:
         temps = read_temps(devices)
         if temps:
             print("[thrsync] Current temperatures:")
@@ -135,10 +166,6 @@ def main() -> None:
             print("[thrsync] Could not read current temperatures.")
         parser.print_help()
         sys.exit(0)
-
-    rsync_args = args.rsync_args
-    if rsync_args and rsync_args[0] == "--":
-        rsync_args = rsync_args[1:]
 
     cmd = ["rsync"] + rsync_args
     print(f"[thrsync] Running:   {' '.join(cmd)}")
