@@ -52,8 +52,10 @@ if [ $video_bitrate -lt $min_video_bitrate ]; then
     exit 1
 fi
 
-# Create output filename
-output_file="${file%.*}-${target_size_mb}mb.mp4"
+# Create output filename. Strip the extension only if the file name itself has
+# one: not a dot in a directory ("v1.2/clip") or a dotfile's leading dot (".clip").
+base=$file; [[ ${file##*/} == ?*.* ]] && base=${file%.*}
+output_file="$base-${target_size_mb}mb.mp4"
 
 echo "Resizing '$file' to approximately $target_size_mb MB..."
 echo "Video bitrate: $video_bitrate bits/s"

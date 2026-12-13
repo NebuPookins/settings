@@ -9,7 +9,11 @@ if [ $# -lt 1 ] || [ $# -gt 2 ]; then
 fi
 
 file=$1
-output_file=${2:-"${file%.*}-compat.mp4"}
+
+# Strip the extension only if the file name itself has one: not a dot in a
+# directory ("v1.2/clip") or a dotfile's leading dot (".clip").
+base=$file; [[ ${file##*/} == ?*.* ]] && base=${file%.*}
+output_file=${2:-"$base-compat.mp4"}
 
 if [ ! -f "$file" ]; then
     echo "Error: Input file '$file' not found."
