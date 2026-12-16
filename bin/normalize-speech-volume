@@ -17,8 +17,16 @@ fi
 dir="$(dirname "$input")"
 filename="$(basename "$input")"
 
-extension="${filename##*.}"
-basename_no_ext="${filename%.*}"
+# Split off the extension only if the file name has a non-empty one (not a dotfile's
+# leading dot). Without one ffmpeg can't infer an output format, so fall back
+# to WAV, which holds any audio losslessly.
+if [[ $filename == ?*.?* ]]; then
+    extension="${filename##*.}"
+    basename_no_ext="${filename%.*}"
+else
+    extension="wav"
+    basename_no_ext="$filename"
+fi
 
 candidate="${dir}/${basename_no_ext}-norm.${extension}"
 counter=1
