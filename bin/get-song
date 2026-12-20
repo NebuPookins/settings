@@ -103,15 +103,22 @@ def is_youtube_playlist_url(value):
 
 # Display options and use fzf to select
 def select_video(videos):
-    lines = [f"{video['title']} | {format_duration(video)}" for video in videos]
+    # Keep an explicit index in the display row. Titles and durations are not
+    # unique, so using the rendered row as a dictionary key can silently map a
+    # selection to a different result when two search hits look identical.
+    lines = [f"{index}: {video['title']} | {format_duration(video)}"
+             for index, video in enumerate(videos)]
     fzf = subprocess.Popen(['fzf', '--height=10', '--border', '--ansi', '--prompt=Select a video to download: '],
                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     selection, _ = fzf.communicate(input="\n".join(lines))
 
     if selection:
         selection = selection.rstrip("\n")
-        line_to_video = dict(zip(lines, videos))
-        return line_to_video.get(selection)
+        try:
+            index = int(selection.split(':', 1)[0])
+        except (ValueError, IndexError):
+            return None
+        return videos[index] if 0 <= index < len(videos) else None
     return None
 
 def build_download_command(url, as_mp3=False, playlist=False, format_selector=None, cookies_from_browser=None):
